@@ -1,0 +1,1686 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <!-- Предотвращает системное масштабирование при двойном тапе на мобильных устройствах -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="description" content="Автоматический паркур над лавой: адский камень, базальт, пепел и багровый туман."><title>Паркур донатов — смена миров</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #000;
+            --theme: day; /* Значение по умолчанию (день) */
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        #donation-card {position:fixed;z-index:5;right:clamp(16px,4vw,70px);top:42%;max-width:min(330px,40vw);padding:20px 24px;color:#fff4dc;background:linear-gradient(125deg,#23100de8,#0e0808d9);border-left:4px solid #ffa94b;box-shadow:0 12px 40px #0006;pointer-events:none;overflow-wrap:anywhere;}
+        #donation-card .caption {font-size:14px;letter-spacing:.12em;color:#e3a578;margin-bottom:10px;}
+        #donor-name {font-size:clamp(20px,2.4vw,32px);font-weight:700;line-height:1.15;}
+        #donor-amount {font-size:clamp(26px,3vw,42px);font-weight:800;color:#ffba5d;margin-top:8px;}
+        #donor-position {font-size:14px;color:#c59379;margin-top:12px;}
+        #donation-card.landed {animation:landing .28s ease-out;}
+        @keyframes landing {from{transform:translateX(20px);opacity:.35}to{transform:translateX(0);opacity:1}}
+        @media(max-width:600px){#donation-card{right:12px;top:24px;padding:12px 14px;max-width:45vw}#donation-card .caption{font-size:12px}#donor-position{font-size:12px}}
+        @media(prefers-reduced-motion:reduce){#donation-card.landed{animation:none}}
+
+
+        #donation-card{padding:0;border:0;background:none;box-shadow:none;width:clamp(180px,30vw,360px);max-width:45vw;overflow:visible}
+        #donation-board{position:static;display:block;width:100%;height:auto;aspect-ratio:2/1;image-rendering:pixelated;filter:drop-shadow(0 8px 10px #0006)}
+        .donation-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+        @media(max-width:600px){#donation-card{padding:0}}
+
+        #donation-settings{position:fixed;z-index:12;left:24px;bottom:20px;padding:10px 16px;border:1px solid #c99d69;background:#23150fe8;color:#ffe7c0;font:16px sans-serif;cursor:pointer}
+        #donation-dialog{width:min(440px,calc(100vw - 56px));padding:24px;color:#ffe7c0;background:#211813;border:1px solid #a87b45;font:16px/1.5 sans-serif;box-shadow:0 12px 60px #0008}
+        #donation-dialog::backdrop{background:#0009}
+        #donation-dialog h2{margin:0 0 12px;font-size:23px}
+        #donation-dialog button,#csv-upload-label{display:block;box-sizing:border-box;width:100%;margin:12px 0;padding:10px 12px;text-align:center;border:1px solid #b78a54;background:#47301e;color:#ffe7c0;font:16px sans-serif;cursor:pointer}
+        #donation-dialog button[hidden]{display:none}
+        #csv-drop{border:1px dashed #aa845c;padding:18px;text-align:center;margin:14px 0;color:#e4c49e}
+        #csv-error{color:#ffb1a3;min-height:1.5em}
+        #csv-status,#csv-storage{font-size:14px;color:#e4c49e}
+    </style>
+
+    <!-- Карта импорта модулей для ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "./vendor/three.module.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="notice" role="status" style="position:fixed;z-index:10;left:24px;bottom:76px;color:#ffddbb;font:16px/1.5 monospace;pointer-events:none;text-shadow:0 2px 6px #000">АВТОМАТИЧЕСКИЙ ПАРКУР<br><span style="opacity:.65">Мир меняется по мере прохождения донатов</span></div>
+    <div id="graphics-error" role="alert" hidden style="position:fixed;inset:0;z-index:20;display:none;place-content:center;background:#210906;color:#ffd2a4;padding:32px;text-align:center;font:18px/1.6 sans-serif"><h1>Нижний мир</h1><p>Браузер не смог запустить WebGL.</p><p>Включи аппаратное ускорение в настройках браузера<br>и открой страницу снова.</p></div>
+
+    <aside id="donation-card" aria-label="Донат на текущем блоке">
+        <canvas id="donation-board" width="512" height="256" role="img" aria-label="Табличка с текущим донатом"></canvas>
+        <div class="donation-sr"><span>Спасибо</span>
+            <span id="donor-name"></span><span id="donor-amount"></span><span id="donor-position"></span>
+        </div>
+    </aside>
+    <button id="donation-settings" type="button" disabled>Донаты</button>
+    <dialog id="donation-dialog">
+        <h2>Донаты</h2>
+        <p id="csv-status"></p>
+        <label id="csv-upload-label" for="csv-file">Загрузить CSV</label>
+        <input id="csv-file" type="file" accept=".csv,text/csv" hidden>
+        <button id="csv-watch" type="button" hidden>Выбрать CSV с автообновлением</button>
+        <div id="csv-drop">Или перетащи сюда donations.csv</div>
+        <p>Обычный мир начинает превращаться на 30% списка. Примерно с 86% — полный Нижний мир.</p>
+        <p id="csv-storage">Список сохраняется в этом браузере. Для автообновления держи вкладку открытой и обновляй выбранный файл на компьютере.</p>
+        <p id="csv-error" role="status"></p>
+        <button id="csv-close" type="button">Закрыть</button>
+    </dialog>
+    <script type="module">
+        import * as THREE from 'three';
+        import donations from './donations.js';
+        import minecraftGlyphs from './assets/minecraft-font.js';
+        import {parseDonationCsv,validStoredDonations,worldBlendForProgress} from './donation-data.js';
+
+        /* =====================================================================
+         *  НАСТРОЙКИ (необязательные параметры URL):
+         *    ?mode=night      – стартовать ночью (или #night)
+         *    ?scale=0.75      – масштаб разрешения рендера (меньше = быстрее)
+         * ===================================================================== */
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlMode = urlParams.get('mode');
+        const qScale = parseFloat(urlParams.get('scale'));
+        const DEVICE_PIXEL_RATIO = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
+        const PIXEL_RATIO = DEVICE_PIXEL_RATIO * ((qScale > 0 && qScale <= 2) ? qScale : 1);
+
+        // --- Определение темы ---
+        function cssSaysNight() {
+            return getComputedStyle(document.body).getPropertyValue('--theme').trim() === 'night';
+        }
+        function themeFromEnvironment() {
+            return cssSaysNight() || urlMode === 'night' || window.location.hash === '#night';
+        }
+        let isNight = themeFromEnvironment();
+        let themeLocked = false; // true после ручного переключения
+
+        /* --- Время суток как в Minecraft: 24000 тиков = 20 минут (1200 с) ---
+         *  тик 0 – рассвет, 6000 – полдень, 12000 – закат, 18000 – полночь.
+         *  Параметры URL: ?time=6000 (стартовый тик), ?daylen=1200 (секунд на сутки) */
+        const TICKS_PER_DAY = 24000;
+        const qDayLen = parseFloat(urlParams.get('daylen'));
+        const DAY_SECONDS = qDayLen > 0 ? qDayLen : 1200;
+        const qTime = parseFloat(urlParams.get('time'));
+        let dayTicks = isFinite(qTime) ? ((qTime % TICKS_PER_DAY) + TICKS_PER_DAY) % TICKS_PER_DAY
+                                       : (isNight ? 18000 : 1000);
+        const sunElevation = (t) => Math.cos((t - 6000) / TICKS_PER_DAY * Math.PI * 2); // 1 = зенит, -1 = надир
+        const smooth01 = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+        let nightF = 1 - smooth01(-0.2, 0.2, sunElevation(dayTicks)); // 0 = день, 1 = ночь
+        const nightUniform = { value: nightF };
+        const worldUniform={value:0};
+        let worldTarget=0;
+        let roofMaterials=[];
+        const progressMaterials=[];
+
+        const skyDayColor = new THREE.Color(0x45120c);
+        const skyNightColor = new THREE.Color(0x190708);
+
+        /* =====================================================================
+         *  ПИКСЕЛЬНЫЕ ТЕКСТУРЫ (canvas 16x16) – внешний вид как раньше
+         * ===================================================================== */
+        function makeCanvas16(pixelFn) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 16;
+            canvas.height = 16;
+            const ctx = canvas.getContext('2d');
+            for (let y = 0; y < 16; y++) {
+                for (let x = 0; x < 16; x++) {
+                    const c = pixelFn(x, y);
+                    ctx.fillStyle = `rgb(${Math.floor(c[0])},${Math.floor(c[1])},${Math.floor(c[2])})`;
+                    ctx.fillRect(x, y, 1, 1);
+                }
+            }
+            return canvas;
+        }
+
+        function createPixelCanvas(type) {
+            return makeCanvas16((x,y) => {
+                const n = Math.random()*28-14;
+                const crack = ((x*7+y*13)%17 < 3) ? -24 : 0;
+                if (type === 'bottom') return [100+n+crack,34+n*.4,33+n*.35];
+                if (type === 'top') return [127+n+crack,43+n*.45,39+n*.4];
+                return [112+n+crack,35+n*.4,34+n*.35];
+            });
+        }
+        function createStoneCanvas() {
+            return makeCanvas16((x,y) => {
+                const n=Math.random()*22;
+                const seam=x%5===0 ? -12 : 0;
+                return [44+n+seam,39+n+seam,43+n+seam];
+            });
+        }
+        function createGlowstoneCanvas() {
+            return makeCanvas16((x,y)=> {
+                const hot=(x*3+y*5)%7<3;
+                return hot ? [255,202+Math.random()*40,85] : [125+Math.random()*45,70,23];
+            });
+        }
+        function createWaterCanvas() {
+            return makeCanvas16((x,y)=>{
+                const t=Math.sin(x*.8+Math.sin(y*.9)*2)+Math.random()*.7;
+                return t>.6 ? [255,199+Math.random()*45,45] : [236+Math.random()*19,67+Math.random()*65,8];
+            });
+        }
+
+        function nearestTexture(canvas) {
+            const t = new THREE.CanvasTexture(canvas);
+            t.magFilter = THREE.NearestFilter;
+            t.minFilter = THREE.NearestFilter;
+            t.generateMipmaps = false;
+            return t;
+        }
+
+        function createSunTexture() {
+            // Как в Minecraft: почти белый квадрат с едва заметным тёплым оттенком, без оранжевой каймы
+            return nearestTexture(makeCanvas16((x, y) => {
+                if (x >= 4 && x <= 11 && y >= 4 && y <= 11) return [255, 255, 245];
+                return [255, 252, 222];
+            }));
+        }
+
+        function createMoonTexture() {
+            return nearestTexture(makeCanvas16((x, y) => {
+                if (x >= 3 && x <= 12 && y >= 3 && y <= 12) return [220, 235, 255];
+                return [180, 195, 220];
+            }));
+        }
+
+        /* =====================================================================
+         *  ТЕКСТУРНЫЙ АТЛАС
+         *  Все блоки (трава/земля/камень/светящийся камень/вода) используют
+         *  ОДНУ текстуру -> один draw-call на чанк вместо 4-6.
+         *  Внешние файлы assets/*.png по-прежнему подхватываются.
+         * ===================================================================== */
+        const SLOT_TOP = 0, SLOT_SIDE = 1, SLOT_DIRT = 2, SLOT_STONE = 3,
+              SLOT_GLOW = 4, SLOT_WATER_TOP = 5, SLOT_WATER_SIDE = 6, SLOT_BEDROCK = 7;
+        const ATLAS_COLS = 4, ATLAS_ROWS = 2;
+        const TEXEL_SIZE = 16, TILE_SIZE = 64, TILE_PAD = 24;
+
+        // источники: 0 top, 1 side, 2 bottom(dirt), 3 stone, 4 glowstone, 5 water
+        const defaultSources = [
+            createPixelCanvas('top'), createPixelCanvas('side'), createPixelCanvas('bottom'),
+            createStoneCanvas(), createGlowstoneCanvas(), createWaterCanvas(), createStoneCanvas()
+        ];
+        let slotSources = defaultSources.slice();
+        let lavaSheet=null, lavaTick=-1;
+        const lavaCanvas=document.createElement('canvas');
+        lavaCanvas.width=lavaCanvas.height=16;
+        const lavaContext=lavaCanvas.getContext('2d');
+        lavaContext.imageSmoothingEnabled=false;
+        const lavaFrameSequence=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+        function updateLava(now) {
+            if(!lavaSheet) return;
+            const count=Math.floor(lavaSheet.naturalHeight/lavaSheet.naturalWidth);
+            const tick=Math.floor(now/100);
+            if(tick===lavaTick) return;
+            lavaTick=tick;
+            const frame=lavaFrameSequence.length ? lavaFrameSequence[tick%lavaFrameSequence.length] : tick%count;
+            const size=lavaSheet.naturalWidth;
+            lavaContext.drawImage(lavaSheet,0,frame*size,size,size,0,0,16,16);
+            slotSources[5]=lavaCanvas;
+            atlasDirty=true;
+        }
+
+        // UV-прямоугольники слотов (с крошечным отступом против просачивания соседних тайлов)
+        const slotRect = new Float32Array(8 * 4);
+        (function computeSlotRects() {
+            const width=ATLAS_COLS*TILE_SIZE, height=ATLAS_ROWS*TILE_SIZE;
+            for(let slot=0;slot<8;slot++){
+                const x=(slot%ATLAS_COLS)*TILE_SIZE+TILE_PAD;
+                const y=Math.floor(slot/ATLAS_COLS)*TILE_SIZE+TILE_PAD;
+                slotRect.set([(x+.001)/width,1-(y+TEXEL_SIZE-.001)/height,
+                    (x+TEXEL_SIZE-.001)/width,1-(y+.001)/height],slot*4);
+            }
+        })();
+
+        let atlasTexture = null;
+        let atlasDirty = false;
+        // материалы создаются ниже; сюда сохраняем ссылки для подмены карты
+        const atlasMaterials = [];
+
+        // Атлас блоков: вблизи чёткие пиксели (Nearest), вдали – мипмапы + анизотропия.
+        // Раньше minFilter был Nearest без мипмапов -> вдали текстуры мерцали и «рассыпались» полосами.
+        // Внутри уровня берём Nearest (не Linear), чтобы соседние тайлы атласа не подмешивались на краях блоков.
+        let maxAniso = 1;
+        function makeAtlasTexture(canvas) {
+            const t = new THREE.CanvasTexture(canvas);
+            t.magFilter = THREE.NearestFilter;
+            t.minFilter = THREE.NearestMipmapNearestFilter;
+            t.encoding = THREE.sRGBEncoding;
+            t.generateMipmaps = true;
+            t.anisotropy = maxAniso;
+            return t;
+        }
+
+        function buildAtlasCanvas(sources) {
+            const canvas=document.createElement('canvas');
+            canvas.width=TILE_SIZE*ATLAS_COLS; canvas.height=TILE_SIZE*ATLAS_ROWS;
+            const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+            const tile=document.createElement('canvas');tile.width=tile.height=TEXEL_SIZE;
+            const tileCtx=tile.getContext('2d');tileCtx.imageSmoothingEnabled=false;
+            function drawSlot(slot,src,rotate){
+                tileCtx.clearRect(0,0,16,16);tileCtx.save();tileCtx.translate(8,8);
+                if(rotate)tileCtx.rotate(Math.PI/2);
+                tileCtx.drawImage(src,-8,-8,16,16);tileCtx.restore();
+                const x=(slot%ATLAS_COLS)*TILE_SIZE+TILE_PAD;
+                const y=Math.floor(slot/ATLAS_COLS)*TILE_SIZE+TILE_PAD;
+                ctx.drawImage(tile,0,0,16,16,x,y,16,16);
+                // Extrude the edge pixels into a 24-pixel gutter on each side.
+                ctx.drawImage(tile,0,0,1,16,x-24,y,24,16);
+                ctx.drawImage(tile,15,0,1,16,x+16,y,24,16);
+                ctx.drawImage(tile,0,0,16,1,x,y-24,16,24);
+                ctx.drawImage(tile,0,15,16,1,x,y+16,16,24);
+                ctx.drawImage(tile,0,0,1,1,x-24,y-24,24,24);
+                ctx.drawImage(tile,15,0,1,1,x+16,y-24,24,24);
+                ctx.drawImage(tile,0,15,1,1,x-24,y+16,24,24);
+                ctx.drawImage(tile,15,15,1,1,x+16,y+16,24,24);
+            }
+            drawSlot(SLOT_TOP,sources[0],false);drawSlot(SLOT_SIDE,sources[1],false);
+            drawSlot(SLOT_DIRT,sources[2],false);drawSlot(SLOT_STONE,sources[3],false);
+            drawSlot(SLOT_GLOW,sources[4],false);drawSlot(SLOT_WATER_TOP,sources[5],false);
+            drawSlot(SLOT_WATER_SIDE,sources[5],true);drawSlot(SLOT_BEDROCK,sources[6],false);
+            return canvas;
+        }
+
+        function rebuildAtlas() {
+            let canvas = buildAtlasCanvas(slotSources);
+            try {
+                // Проверка на "tainted canvas" (например, file://) – иначе WebGL бросит исключение каждый кадр
+                canvas.getContext('2d').getImageData(0, 0, 1, 1);
+            } catch (e) {
+                console.warn('Внешние текстуры недоступны (ограничение браузера). Используются встроенные.');
+                slotSources = defaultSources.slice();
+                canvas = buildAtlasCanvas(slotSources);
+            }
+            const tex = makeAtlasTexture(canvas);
+            const old = atlasTexture;
+            atlasTexture = tex;
+            for (let i = 0; i < atlasMaterials.length; i++) atlasMaterials[i].map = tex;
+            if (old) old.dispose();
+        }
+
+        function loadLocalTexture(path, slot) {
+            return new Promise((resolve,reject)=>{
+                const img=new Image();
+                img.onload=()=>{
+                    if(slot===5){lavaSheet=img;updateLava(0);}
+                    else slotSources[slot]=img;
+                    atlasDirty=true;resolve();
+                };
+                img.onerror=()=>reject(new Error('Не удалось загрузить '+path));
+                img.src=path;
+            });
+        }
+
+        rebuildAtlas();
+
+        /* =====================================================================
+         *  СЦЕНА И РЕНДЕРЕР
+         * ===================================================================== */
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color().copy(skyDayColor);
+        scene.fog = new THREE.Fog(new THREE.Color().copy(skyDayColor), 110, 210);
+
+        const camera = new THREE.PerspectiveCamera(85, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+        let renderer;
+        try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
+        catch (error) {
+            const panel=document.getElementById('graphics-error');
+            panel.hidden=false; panel.style.display='grid';
+            throw error;
+        }
+        setTimeout(()=>document.getElementById('notice').style.opacity='0',7000);
+        document.getElementById('notice').style.transition='opacity 2s';
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        renderer.setPixelRatio(PIXEL_RATIO);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = false;   // мягкие shadow map убраны – тени на воде теперь блочные (см. ниже)
+        document.body.appendChild(renderer.domElement);
+        maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+        if (atlasTexture) atlasTexture.anisotropy = maxAniso;
+
+        const dummy = new THREE.Object3D();
+        const tempDir1 = new THREE.Vector3();
+        const tempDir2 = new THREE.Vector3();
+        const tempBlendedDir = new THREE.Vector3();
+        const tempLookTarget = new THREE.Vector3();
+        const tempColor = new THREE.Color();
+        const tempMatrix = new THREE.Matrix4();
+
+        /* --- Освещение --- */
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+        scene.add(ambientLight);
+
+        const hemiLight = new THREE.HemisphereLight(0xa0c8ff, 0x444444, 0.5);
+        scene.add(hemiLight);
+
+        const SHADOW_AREA = 80;     // сторона области теней (±40)
+        const SHADOW_MAP = 1024;
+        const SHADOW_TEXEL = SHADOW_AREA / SHADOW_MAP;
+
+        const sunLight = new THREE.DirectionalLight(0xffffff, 0.35);
+        sunLight.castShadow = false;
+        sunLight.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+        {
+            const sc = sunLight.shadow.camera;
+            sc.left = -SHADOW_AREA / 2; sc.right = SHADOW_AREA / 2;
+            sc.top = SHADOW_AREA / 2; sc.bottom = -SHADOW_AREA / 2;
+            sc.near = 150; sc.far = 260;   // узкий диапазон глубины = точнее и без артефактов
+            sc.updateProjectionMatrix();   // раньше параметры теневой камеры НЕ применялись
+        }
+        sunLight.shadow.bias = -0.0005;
+        scene.add(sunLight);
+        scene.add(sunLight.target);
+
+        const moonLight = new THREE.DirectionalLight(0xaaccff, 0.0);
+        moonLight.castShadow = false;
+        scene.add(moonLight);
+        scene.add(moonLight.target);
+
+        /* --- Плоские небесные тела --- */
+        // Как в Minecraft: солнце и луна – плоские квадраты «на бесконечности», ЗА облаками.
+        // Дистанция 900 больше любого облака (до ~270), поэтому облака всегда закрывают солнце.
+        const SKY_DIST = 900;
+        const sunMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(1, 1),
+            new THREE.MeshBasicMaterial({ map: createSunTexture(), fog: false, side: THREE.DoubleSide, depthWrite: false })
+        );
+        sunMesh.scale.set(150, 150, 1);   // меньше, ~9.5° на небе
+        scene.add(sunMesh);
+
+        const moonMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(1, 1),
+            new THREE.MeshBasicMaterial({ map: createMoonTexture(), fog: false, side: THREE.DoubleSide, depthWrite: false })
+        );
+        moonMesh.scale.set(110, 110, 1);  // луна меньше солнца
+        scene.add(moonMesh);
+
+        /* --- Звёздное небо --- */
+        const starCount = 800;
+        const starGeometry = new THREE.BufferGeometry();
+        const starPositions = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos((Math.random() * 2) - 1);
+            const distance = 140 + Math.random() * 60;
+            starPositions[i * 3] = distance * Math.sin(phi) * Math.cos(theta);
+            starPositions[i * 3 + 1] = Math.abs(distance * Math.cos(phi));
+            starPositions[i * 3 + 2] = distance * Math.sin(phi) * Math.sin(theta);
+        }
+        starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+        const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({
+            color: 0xffffff, size: 1.0, sizeAttenuation: true,
+            transparent: true, opacity: 0.85, fog: false
+        }));
+        starField.frustumCulled = false;
+        scene.add(starField);
+
+        /* =====================================================================
+         *  ГЕОМЕТРИЯ КУБА: таблицы граней
+         *  Грани: 0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z; углы: BL, BR, TR, TL (против часовой снаружи)
+         * ===================================================================== */
+        const FC = new Float32Array([
+             .5, -.5,  .5,   .5, -.5, -.5,   .5,  .5, -.5,   .5,  .5,  .5,   // +X
+            -.5, -.5, -.5,  -.5, -.5,  .5,  -.5,  .5,  .5,  -.5,  .5, -.5,   // -X
+            -.5,  .5,  .5,   .5,  .5,  .5,   .5,  .5, -.5,  -.5,  .5, -.5,   // +Y
+            -.5, -.5, -.5,   .5, -.5, -.5,   .5, -.5,  .5,  -.5, -.5,  .5,   // -Y
+            -.5, -.5,  .5,   .5, -.5,  .5,   .5,  .5,  .5,  -.5,  .5,  .5,   // +Z
+             .5, -.5, -.5,  -.5, -.5, -.5,  -.5,  .5, -.5,   .5,  .5, -.5    // -Z
+        ]);
+        const FN = new Float32Array([1,0,0, -1,0,0, 0,1,0, 0,-1,0, 0,0,1, 0,0,-1]);
+
+        // Куб с заданным слотом атласа на каждую грань (для прыжковых и светящихся блоков)
+        /* =====================================================================
+         *  ОБЛАКА
+         *  Раньше: каждый кадр 3249 итераций + загрузка 2 буферов по ~6000 матриц.
+         *  Теперь: один объединённый "тайл" узора 16x16 и всего 25 инстансов,
+         *  которые переставляются только при смене тайла. Вид – тот же.
+         * ===================================================================== */
+        /* Параметры как у «Fancy»-облаков Minecraft:
+         *  - клетка облака 12x12 блоков, толщина 4 блока;
+         *  - освещение граней: верх 1.0, бок X 0.9, бок Z 0.8, низ 0.7;
+         *  - непрозрачность 0.8 днём (ночью облака прозрачнее), дрейф на запад ~0.6 блока/с;
+         *  - узор – случайная карта (в оригинале это clouds.png), бесшовно повторяется. */
+        const CLOUD_GRID = 48;                         // клеток в тайле узора
+        const cloudScale = 12;                         // размер клетки в блоках
+        const CLOUD_TILE = CLOUD_GRID * cloudScale;    // 576
+        const CLOUD_RANGE = 1;                         // 3x3 тайла = ±864 единиц (туман режет раньше)
+        const CLOUD_THICK = 4;
+        const CLOUD_SPEED = 0.6;
+
+        const cloudMask = (function makeCloudMask() {
+            let seed = 1337;
+            const rnd = () => {   // mulberry32
+                seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+                let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+                t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+                return ((t ^ t >>> 14) >>> 0) / 4294967296;
+            };
+            const lattice = (n) => { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) a[i] = rnd(); return a; };
+            const L1 = lattice(8), L2 = lattice(16);
+            const sm = (t) => t * t * (3 - 2 * t);
+            const sample = (L, n, x, z) => {   // бесшовная (зацикленная) интерполяция
+                const fx = x / CLOUD_GRID * n, fz = z / CLOUD_GRID * n;
+                const x0 = Math.floor(fx), z0 = Math.floor(fz);
+                const tx = sm(fx - x0), tz = sm(fz - z0);
+                const g = (i, j) => L[((j % n + n) % n) * n + ((i % n + n) % n)];
+                const a = g(x0, z0) + (g(x0 + 1, z0) - g(x0, z0)) * tx;
+                const b = g(x0, z0 + 1) + (g(x0 + 1, z0 + 1) - g(x0, z0 + 1)) * tx;
+                return a + (b - a) * tz;
+            };
+            const vals = new Float32Array(CLOUD_GRID * CLOUD_GRID);
+            for (let z = 0; z < CLOUD_GRID; z++)
+                for (let x = 0; x < CLOUD_GRID; x++)
+                    vals[z * CLOUD_GRID + x] = sample(L1, 8, x + 0.5, z + 0.5) * 0.65 + sample(L2, 16, x + 0.5, z + 0.5) * 0.35;
+            const sorted = Array.from(vals).sort((p, q) => p - q);
+            const thr = sorted[Math.floor(sorted.length * 0.58)];   // ~42% неба закрыто облаками
+            const m = new Uint8Array(vals.length);
+            for (let i = 0; i < vals.length; i++) m[i] = vals[i] > thr ? 1 : 0;
+            return m;
+        })();
+
+        function cloudHas(px, pz) {
+            return cloudMask[(((pz % CLOUD_GRID) + CLOUD_GRID) % CLOUD_GRID) * CLOUD_GRID + (((px % CLOUD_GRID) + CLOUD_GRID) % CLOUD_GRID)] === 1;
+        }
+
+        function buildCloudTileGeometry() {
+            const pos = [], col = [], idx = [];
+            const faceNeighbor = [[1, 0], [-1, 0], null, null, [0, 1], [0, -1]];
+            const faceShade = [0.9, 0.9, 1.0, 0.7, 0.8, 0.8];   // +X -X верх низ +Z -Z
+            for (let pz = 0; pz < CLOUD_GRID; pz++) {
+                for (let px = 0; px < CLOUD_GRID; px++) {
+                    if (!cloudHas(px, pz)) continue;
+                    const cx = px * cloudScale, cz = pz * cloudScale;
+                    for (let f = 0; f < 6; f++) {
+                        const nb = faceNeighbor[f];
+                        if (nb && cloudHas(px + nb[0], pz + nb[1])) continue; // внутренняя грань
+                        const base = pos.length / 3;
+                        const sh = faceShade[f];
+                        for (let k = 0; k < 4; k++) {
+                            pos.push(
+                                cx + FC[f * 12 + k * 3] * cloudScale,
+                                FC[f * 12 + k * 3 + 1] * CLOUD_THICK,
+                                cz + FC[f * 12 + k * 3 + 2] * cloudScale
+                            );
+                            col.push(sh, sh, sh);
+                        }
+                        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+                    }
+                }
+            }
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+            g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
+            g.setIndex(new THREE.BufferAttribute(pos.length / 3 > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1));
+            return g;
+        }
+
+        const cloudGeometry = buildCloudTileGeometry();
+        const CLOUD_INSTANCES = (CLOUD_RANGE * 2 + 1) * (CLOUD_RANGE * 2 + 1);
+
+        const cloudDepthMaterial = new THREE.MeshBasicMaterial({
+            colorWrite: false, depthWrite: true, transparent: false
+        });
+        const cloudColorMaterial = new THREE.MeshBasicMaterial({
+            color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.8, fog: true, depthWrite: false
+        });
+
+        const cloudMeshDepth = new THREE.InstancedMesh(cloudGeometry, cloudDepthMaterial, CLOUD_INSTANCES);
+        const cloudMeshColor = new THREE.InstancedMesh(cloudGeometry, cloudColorMaterial, CLOUD_INSTANCES);
+        cloudMeshDepth.frustumCulled = false;
+        cloudMeshColor.frustumCulled = false;
+        cloudMeshDepth.count = CLOUD_INSTANCES;
+        cloudMeshColor.count = CLOUD_INSTANCES;
+        scene.add(cloudMeshDepth);
+        scene.add(cloudMeshColor);
+
+        let cloudOffsetX = 0;
+        let cloudBaseX = NaN, cloudBaseZ = NaN;
+
+        function updateClouds(dt) {
+            cloudOffsetX -= CLOUD_SPEED * dt;
+            const bx = Math.floor((camera.position.x - cloudOffsetX) / CLOUD_TILE);
+            const bz = Math.floor(camera.position.z / CLOUD_TILE);
+            if (bx !== cloudBaseX || bz !== cloudBaseZ) {
+                cloudBaseX = bx; cloudBaseZ = bz;
+                let i = 0;
+                for (let dx = -CLOUD_RANGE; dx <= CLOUD_RANGE; dx++) {
+                    for (let dz = -CLOUD_RANGE; dz <= CLOUD_RANGE; dz++) {
+                        tempMatrix.makeTranslation((bx + dx) * CLOUD_TILE, 0, (bz + dz) * CLOUD_TILE);
+                        cloudMeshDepth.setMatrixAt(i, tempMatrix);
+                        cloudMeshColor.setMatrixAt(i, tempMatrix);
+                        i++;
+                    }
+                }
+                cloudMeshDepth.instanceMatrix.needsUpdate = true;
+                cloudMeshColor.instanceMatrix.needsUpdate = true;
+            }
+            // Движение облаков – простое смещение всего меша (без перезаливки буферов)
+            cloudMeshDepth.position.set(cloudOffsetX, 70, 0);
+            cloudMeshColor.position.set(cloudOffsetX, 70, 0);
+        }
+
+        /* =====================================================================
+         *  МАТЕРИАЛЫ (один атлас на все блоки)
+         * ===================================================================== */
+        const terrainMaterial = new THREE.MeshStandardMaterial({
+            map: atlasTexture, vertexColors: true, roughness: 0.9, metalness: 0.0
+        });
+        const jumpMaterial = new THREE.MeshBasicMaterial({
+            map: atlasTexture, vertexColors: true
+        });
+        const glowMaterial = new THREE.MeshBasicMaterial({ map: atlasTexture });
+        // Lambert: только диффузный свет, без зеркальных бликов – солнце в воде не отражается, как в Minecraft
+        const waterMaterial = new THREE.MeshBasicMaterial({
+            map: atlasTexture, vertexColors: true,
+            transparent: false, opacity: 1,
+            fog: true, depthWrite: true,
+            polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1  // без мерцания на стыке воды и берега
+        });
+        atlasMaterials.push(waterMaterial);
+
+        const textureLoads=Promise.all([
+            loadLocalTexture('./assets/warped_nylium.png',0),
+            loadLocalTexture('./assets/warped_nylium_side.png',1),
+            loadLocalTexture('./assets/netherrack.png',2),
+            loadLocalTexture('./assets/basalt_side.png',3),
+            loadLocalTexture('./assets/glowstone.png',4),
+            loadLocalTexture('./assets/lava_still.png',5),
+            loadLocalTexture('./assets/bedrock.png',6)
+        ]);
+
+        let solidMaterials=[];
+        const originalBlockTextures=[];
+        function configureOriginalBlockModels(){
+            for(let i=0;i<slotSources.length;i++){
+                const tex=new THREE.Texture(slotSources[i]);
+                tex.encoding=THREE.sRGBEncoding;tex.magFilter=THREE.NearestFilter;
+                tex.minFilter=THREE.NearestMipmapNearestFilter;
+                tex.generateMipmaps=true;tex.anisotropy=maxAniso;tex.needsUpdate=true;
+                originalBlockTextures.push(tex);
+            }
+            const sourceSlots=[0,1,2,3,4,5,5,6];
+            solidMaterials=sourceSlots.map(i=>new THREE.MeshBasicMaterial({map:originalBlockTextures[i],vertexColors:true,fog:true}));
+            jumpMaterial.map=originalBlockTextures[6];jumpMaterial.needsUpdate=true;
+            glowMaterial.map=originalBlockTextures[4];glowMaterial.needsUpdate=true;
+        }
+
+        let hdAtlasImage=null;
+        const hdAssets=new Promise((resolve,reject)=>{
+            const image=new Image();image.onload=()=>{hdAtlasImage=image;resolve();};
+            image.onerror=()=>reject(new Error('Не удалось загрузить HD-материалы'));
+            image.src='./assets/nether-hd-atlas.png';
+        });
+        let basaltHdImage=null;
+        const basaltHdAssets=new Promise((resolve,reject)=>{
+            const image=new Image();image.onload=()=>{basaltHdImage=image;resolve();};
+            image.onerror=()=>reject(new Error('Не удалось загрузить серый камень'));
+            image.src='./assets/basalt-hd.png';
+        });
+        let glowstoneHdImage=null;
+        const glowstoneHdAssets=new Promise((resolve,reject)=>{
+            const image=new Image();image.onload=()=>{glowstoneHdImage=image;resolve();};
+            image.onerror=()=>reject(new Error('Не удалось загрузить светокамень'));
+            image.src='./assets/glowstone-hd.png';
+        });
+        const overworldImages={};
+        const overworldAssets=Promise.all(['grass_block_top.png','grass_block_side.png','grass_block_side_overlay.png','dirt.png','stone.png','water_still.png'].map(name=>new Promise((resolve,reject)=>{
+            const image=new Image();image.onload=()=>{overworldImages[name]=image;resolve();};
+            image.onerror=()=>reject(new Error('Не удалось загрузить обычный мир'));
+            image.src='./assets/overworld-'+name;
+        })));
+        const overworldMaps=[];
+        let overworldWaterTexture=null,waterFrameTick=-1;
+        const waterFrameCanvas=document.createElement('canvas');waterFrameCanvas.width=waterFrameCanvas.height=16;
+        const waterFrameContext=waterFrameCanvas.getContext('2d');
+        function tintedCanvas(image,color){
+            const canvas=document.createElement('canvas');canvas.width=canvas.height=16;
+            const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,16,16);
+            ctx.globalCompositeOperation='multiply';ctx.fillStyle=color;ctx.fillRect(0,0,16,16);
+            ctx.globalCompositeOperation='destination-in';ctx.drawImage(image,0,0,16,16);
+            ctx.globalCompositeOperation='source-over';return canvas;
+        }
+        function originalColorTexture(image){
+            const texture=new THREE.Texture(image);texture.encoding=THREE.sRGBEncoding;
+            texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.NearestMipmapNearestFilter;
+            texture.generateMipmaps=true;texture.anisotropy=maxAniso;texture.needsUpdate=true;return texture;
+        }
+        function updateOverworldWater(now){
+            const image=overworldImages['water_still.png'];if(!image)return;
+            const tick=Math.floor(now/100);if(tick===waterFrameTick)return;waterFrameTick=tick;
+            const size=image.naturalWidth,count=image.naturalHeight/size;
+            waterFrameContext.globalCompositeOperation='source-over';waterFrameContext.clearRect(0,0,16,16);
+            waterFrameContext.drawImage(image,0,(tick%count)*size,size,size,0,0,16,16);
+            waterFrameContext.globalCompositeOperation='multiply';waterFrameContext.fillStyle='#3f76e4';waterFrameContext.fillRect(0,0,16,16);
+            waterFrameContext.globalCompositeOperation='source-over';
+            const sources=slotSources.slice();sources[5]=waterFrameCanvas;
+            const canvas=buildAtlasCanvas(sources);
+            if(!overworldWaterTexture)overworldWaterTexture=makeAtlasTexture(canvas);
+            else{overworldWaterTexture.image=canvas;overworldWaterTexture.needsUpdate=true;}
+        }
+        function bindWorldMaterial(material,overworldMap,jumpFaces=false){
+            const prior=material.onBeforeCompile;
+            material.onBeforeCompile=shader=>{
+                prior.call(material,shader);
+                shader.uniforms.uWorldBlend=worldUniform;
+                shader.uniforms.uOverworldMap={value:overworldMap};
+                let declarations='uniform float uWorldBlend;\nuniform sampler2D uOverworldMap;\n';
+                let sample='texture2D(uOverworldMap,vUv)';
+                if(jumpFaces){
+                    shader.uniforms.uGrassTop={value:overworldMaps[0]};shader.uniforms.uGrassBottom={value:overworldMaps[2]};
+                    declarations+='uniform sampler2D uGrassTop;\nuniform sampler2D uGrassBottom;\nvarying vec3 vBlockNormal;\n';
+                    shader.vertexShader='varying vec3 vBlockNormal;\n'+shader.vertexShader;
+                    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvBlockNormal=normal;');
+                    sample='(vBlockNormal.y>.5?texture2D(uGrassTop,vUv):vBlockNormal.y<-.5?texture2D(uGrassBottom,vUv):texture2D(uOverworldMap,vUv))';
+                }
+                shader.fragmentShader=declarations+shader.fragmentShader;
+                shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+                    '#ifdef USE_MAP\nvec4 netherTexel=mapTexelToLinear(texture2D(map,vUv));\nvec4 overworldTexel=mapTexelToLinear('+sample+');\ndiffuseColor *= mix(overworldTexel,netherTexel,uWorldBlend);\n#endif');
+            };
+            material.customProgramCacheKey=()=>jumpFaces?'donation-world-jump-v1':'donation-world-v1';
+            progressMaterials.push({material,bump:material.bumpScale||0});material.needsUpdate=true;
+        }
+        function configureOverworld(){
+            const top=tintedCanvas(overworldImages['grass_block_top.png'],'#a6fa66');
+            const side=document.createElement('canvas');side.width=side.height=16;
+            const ctx=side.getContext('2d');ctx.drawImage(overworldImages['grass_block_side.png'],0,0);
+            ctx.drawImage(tintedCanvas(overworldImages['grass_block_side_overlay.png'],'#a6fa66'),0,0);
+            overworldMaps.push(originalColorTexture(top),originalColorTexture(side),originalColorTexture(overworldImages['dirt.png']),originalColorTexture(overworldImages['stone.png']));
+            updateOverworldWater(0);
+            const sourceSlots=[0,1,2,3,-1,-1,-1,0];
+            solidMaterials.forEach((material,slot)=>bindWorldMaterial(material,sourceSlots[slot]>=0?overworldMaps[sourceSlots[slot]]:material.map));
+            bindWorldMaterial(jumpMesh.material,overworldMaps[1],true);
+            bindWorldMaterial(glowMaterial,originalBlockTextures[4]);
+            bindWorldMaterial(waterMaterial,overworldWaterTexture);
+            waterMaterial.transparent=true;waterMaterial.needsUpdate=true;
+            roofMaterials=solidMaterials.map(material=>{
+                const roof=material.clone();roof.transparent=true;roof.opacity=0;roof.depthWrite=false;
+                bindWorldMaterial(roof,roof.map);return roof;
+            });
+            sunMesh.material.transparent=true;sunMesh.material.needsUpdate=true;
+        }
+
+        const hdTextureMaps=[],hdReliefMaps=[];
+        function createHdTile(col,row,image=hdAtlasImage,whole=false){
+            const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+            const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;
+            const size=whole?image.naturalWidth:image.naturalWidth/2;
+            ctx.drawImage(image,col*size,row*size,size,size,0,0,512,512);
+            const map=new THREE.CanvasTexture(canvas);map.encoding=THREE.sRGBEncoding;
+            map.magFilter=THREE.LinearFilter;map.minFilter=THREE.LinearMipmapLinearFilter;
+            map.anisotropy=maxAniso;map.generateMipmaps=true;
+            // A shallow material relief layer provides close-up surface detail.
+            const reliefCanvas=document.createElement('canvas');reliefCanvas.width=reliefCanvas.height=512;
+            const reliefCtx=reliefCanvas.getContext('2d');
+            const pixels=ctx.getImageData(0,0,512,512);
+            for(let i=0;i<pixels.data.length;i+=4){
+                const h=Math.round(pixels.data[i]*.2126+pixels.data[i+1]*.7152+pixels.data[i+2]*.0722);
+                pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=h;pixels.data[i+3]=255;
+            }
+            reliefCtx.putImageData(pixels,0,0);
+            const relief=new THREE.CanvasTexture(reliefCanvas);relief.encoding=THREE.LinearEncoding;
+            relief.minFilter=THREE.LinearMipmapLinearFilter;relief.magFilter=THREE.LinearFilter;
+            relief.generateMipmaps=true;relief.anisotropy=maxAniso;
+            return {map,relief};
+        }
+        function configureHdMaterials(){
+            for(const [col,row]of [[0,0],[1,0],[0,1],[1,1]]){
+                const tile=createHdTile(col,row);hdTextureMaps.push(tile.map);hdReliefMaps.push(tile.relief);
+            }
+            for(const [slot,tile]of [[0,0],[1,1],[2,3],[7,2]]){
+                const old=solidMaterials[slot];
+                solidMaterials[slot]=new THREE.MeshStandardMaterial({map:hdTextureMaps[tile],bumpMap:hdReliefMaps[tile],bumpScale:.025,roughness:.95,metalness:0,vertexColors:true,fog:true});
+                old.dispose();
+            }
+            jumpMesh.material=new THREE.MeshStandardMaterial({map:hdTextureMaps[2],bumpMap:hdReliefMaps[2],bumpScale:.035,roughness:.96,metalness:0,vertexColors:true,fog:true});
+            jumpMaterial.dispose();
+            const basalt=createHdTile(0,0,basaltHdImage,true);
+            hdTextureMaps.push(basalt.map);hdReliefMaps.push(basalt.relief);
+            const oldBasalt=solidMaterials[3];
+            solidMaterials[3]=new THREE.MeshStandardMaterial({map:basalt.map,bumpMap:basalt.relief,bumpScale:.025,roughness:.98,metalness:0,vertexColors:true,fog:true});
+            oldBasalt.dispose();
+            const glow=createHdTile(0,0,glowstoneHdImage,true);
+            hdTextureMaps.push(glow.map);hdReliefMaps.push(glow.relief);
+            const oldGlow=solidMaterials[4];
+            solidMaterials[4]=new THREE.MeshBasicMaterial({map:glow.map,fog:true});
+            oldGlow.dispose();
+            glowMaterial.map=glow.map;glowMaterial.needsUpdate=true;
+
+
+        }
+        function createBeveledBedrock(){
+            const geometry=new THREE.BoxGeometry(1,1,1,3,3,3);
+            const pos=geometry.attributes.position,norm=geometry.attributes.normal,uv=geometry.attributes.uv;
+            const point=new THREE.Vector3(),inside=new THREE.Vector3(),normal=new THREE.Vector3();
+            const remapCoord=n=>Math.abs(n)<.49?Math.sign(n)*.48:n;
+            const remapUv=n=>n<.1?0:n>.9?1:n<.5?.02:.98;
+            for(let i=0;i<pos.count;i++){
+                point.set(remapCoord(pos.getX(i)),remapCoord(pos.getY(i)),remapCoord(pos.getZ(i)));
+                inside.copy(point).clampScalar(-.48,.48);
+                normal.copy(point).sub(inside).normalize();
+                point.copy(inside).addScaledVector(normal,.02);
+                pos.setXYZ(i,point.x,point.y,point.z);norm.setXYZ(i,normal.x,normal.y,normal.z);
+                uv.setXY(i,remapUv(uv.getX(i)),remapUv(uv.getY(i)));
+            }
+            geometry.computeBoundingBox();geometry.computeBoundingSphere();geometry.clearGroups();
+            return geometry;
+        }
+
+        // Рельеф и вода: вершинный цвет = mix(день, ночь, uNight) – плавная смена освещения без перезаливки буферов
+        function blendDayNight(shader) {
+            shader.uniforms.uNight = nightUniform;
+            shader.vertexShader = shader.vertexShader
+                .replace('#include <color_pars_vertex>', '#include <color_pars_vertex>\nattribute vec3 colorN;\nuniform float uNight;')
+                .replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_COLOR\nvColor.xyz = mix(color.xyz, colorN.xyz, uNight);\n#endif');
+        }
+        terrainMaterial.onBeforeCompile = blendDayNight;
+        waterMaterial.onBeforeCompile = blendDayNight;
+
+
+        /* =====================================================================
+         *  ИНСТАНСЫ ПРЫЖКОВЫХ И СВЕТЯЩИХСЯ БЛОКОВ
+         * ===================================================================== */
+        const blocksBehind = 10;
+        const maxActiveBlocks = 45;
+        const futurePathSize = 25;
+        const PATH_RENDER = blocksBehind + maxActiveBlocks;      // сколько блоков пути отрисовывается
+        const CHUNK_WINDOW = PATH_RENDER + 1;                    // +1: самый дальний чанк строится с задержкой
+        const CANYON_RADIUS = 12;
+
+        const jumpGeometry = createBeveledBedrock();
+        jumpGeometry.clearGroups();
+        const jumpFaceColors=new Float32Array(jumpGeometry.attributes.position.count*3);
+        for(let i=0;i<jumpGeometry.attributes.normal.count;i++){
+            const nx=jumpGeometry.attributes.normal.getX(i),ny=jumpGeometry.attributes.normal.getY(i);
+            const shade=ny>.5?1:ny<-.5?.5:Math.abs(nx)>.5?.7:.85;
+            jumpFaceColors.set([shade,shade,shade],i*3);
+        }
+        jumpGeometry.setAttribute('color',new THREE.BufferAttribute(jumpFaceColors,3));
+        const glowGeometry = new THREE.BoxGeometry(1,1,1); glowGeometry.clearGroups();
+
+        const jumpMesh = new THREE.InstancedMesh(jumpGeometry, jumpMaterial, 64);
+        const glowMesh = new THREE.InstancedMesh(glowGeometry, glowMaterial, 64);
+        for (const m of [jumpMesh, glowMesh]) {
+            m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            m.frustumCulled = false;
+            m.castShadow = false;
+            m.receiveShadow = false;
+            m.count = 0;
+        }
+        // В three r128 setColorAt создаёт буфер размером count*3, а count тут = 0 -> буфер пустой,
+        // и блоки рисовались чёрными. Создаём буфер цветов явно на всю ёмкость (64).
+        jumpMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(64 * 3).fill(1), 3);
+        jumpMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        scene.add(jumpMesh);
+        scene.add(glowMesh);
+
+        /* =====================================================================
+         *  ДАННЫЕ МИРА
+         * ===================================================================== */
+        const terrainGroup = new THREE.Group();
+        scene.add(terrainGroup);
+
+        let blocksData = [];        // узлы пути {x,y,z,id}
+        let chunks = [];            // чанки каньона (chunks[i] <-> blocksData[i])
+        const meshQueue = [];       // чанки, ожидающие построения геометрии
+        const colMap = new Map();   // колонки каньона: ключ(x,z) -> {x,z,y0,y1,water}
+        const pathMap = new Map();  // колонки пути: ключ(x,z) -> y прыжкового блока
+        let blocksPassed = 0;
+        let jumpProgress = 0;
+        const speedMultiplier = 0.75; // 1.5x faster: one landing every 4/3 seconds
+        const maxJumpHeight = 1.25;
+        const rotationSmoothSpeed = 7.0;
+
+        // Ключ колонки: числовой, без коллизий и без строк (раньше – строки и коллизии при |z|>100000)
+        const KEY_OFF = 33554432;   // 2^25
+        const KEY_MUL = 67108864;   // 2^26
+        function colKey(x, z) { return (x + KEY_OFF) * KEY_MUL + (z + KEY_OFF); }
+
+        function solidAt(x, y, z) {
+            const k = colKey(x, z);
+            const c = colMap.get(k);
+            if (c !== undefined && !c.water && y >= c.y0 && y <= c.y1) return true;
+            const py = pathMap.get(k);
+            return py !== undefined && (y === py || y === py - 1);
+        }
+
+        /* --- Ambient Occlusion вершины (формула как была) --- */
+        function aoAt(bx, by, bz, nx, ny, nz, sx, sy, sz) {
+            let s1, s2, c;
+            if (nx !== 0) {
+                s1 = solidAt(bx + nx, by + sy, bz);
+                s2 = solidAt(bx + nx, by, bz + sz);
+                c = solidAt(bx + nx, by + sy, bz + sz);
+            } else if (ny !== 0) {
+                s1 = solidAt(bx + sx, by + ny, bz);
+                s2 = solidAt(bx, by + ny, bz + sz);
+                c = solidAt(bx + sx, by + ny, bz + sz);
+            } else {
+                s1 = solidAt(bx + sx, by, bz + nz);
+                s2 = solidAt(bx, by + sy, bz + nz);
+                c = solidAt(bx + sx, by + sy, bz + nz);
+            }
+            if (s1 && s2) return 0.55;
+            const n = (s1 ? 1 : 0) + (s2 ? 1 : 0) + (c ? 1 : 0);
+            if (n === 3) return 0.55;
+            if (n === 2) return 0.70;
+            if (n === 1) return 0.85;
+            return 1.0;
+        }
+
+        /* --- Воксельный свет от светящихся блоков ночью (формула как была) --- */
+        const NA_R = 0x18 / 255, NA_G = 0x18 / 255, NA_B = 0x2c / 255;  // холодный полумрак
+        const GD_R = 1.0, GD_G = 0xf5 / 255, GD_B = 0xe6 / 255;         // тёплое свечение
+        let LR = 1, LG = 1, LB = 1;
+
+        function computeLight(x, y, z, ownerIdx) {
+            const s = Math.max(0, ownerIdx - 6);
+            const e = Math.min(blocksData.length - 1, ownerIdx + 6);
+            let m = 0;
+            for (let i = s; i <= e; i++) {
+                const g = blocksData[i];
+                const dx = x - g.x, dy = y - (g.y - 1), dz = z - g.z;
+                const d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 >= 225) continue;           // радиус 15
+                const v = 1 - d2 / 225;
+                const f = v * v * v;
+                if (f > m) m = f;
+            }
+            LR = NA_R + (GD_R - NA_R) * m;
+            LG = NA_G + (GD_G - NA_G) * m;
+            LB = NA_B + (GD_B - NA_B) * m;
+        }
+
+        /* =====================================================================
+         *  ПОСТРОИТЕЛЬ МЕША (переиспользуемые типизированные буферы, без мусора)
+         * ===================================================================== */
+        class MeshBuilder {
+            constructor(useAtlas=false) {
+                this.useAtlas=useAtlas;
+                this.cap = 16384;
+                this.n = 0;
+                this.ni = 0;
+                this._alloc();
+            }
+            _alloc() {
+                this.pos = new Float32Array(this.cap * 3);
+                this.nor = new Float32Array(this.cap * 3);
+                this.uv = new Float32Array(this.cap * 2);
+                this.cd = new Float32Array(this.cap * 3);   // цвета днём (AO)
+                this.cn = new Float32Array(this.cap * 3);   // цвета ночью (AO * воксельный свет)
+                this.idx = new Uint32Array(this.cap * 3 / 2);
+                this.faceSlots=new Uint8Array(this.cap/4);
+            }
+            _grow() {
+                const o = { pos: this.pos, nor: this.nor, uv: this.uv, cd: this.cd, cn: this.cn, idx: this.idx, faceSlots:this.faceSlots };
+                this.cap *= 2;
+                this._alloc();
+                this.pos.set(o.pos); this.nor.set(o.nor); this.uv.set(o.uv);
+                this.cd.set(o.cd); this.cn.set(o.cn); this.idx.set(o.idx);this.faceSlots.set(o.faceSlots);
+            }
+            reset() { this.n = 0; this.ni = 0; }
+            addFace(bx, by, bz, f, slot, a0, a1, a2, a3, lr, lg, lb) {
+                if (this.n + 4 > this.cap) this._grow();
+                const n = this.n;
+                const s4 = slot * 4;
+                const u0=this.useAtlas?slotRect[s4]:0, v0=this.useAtlas?slotRect[s4+1]:0, u1=this.useAtlas?slotRect[s4+2]:1, v1=this.useAtlas?slotRect[s4+3]:1;
+                this.faceSlots[n/4]=slot;
+                const nx = FN[f * 3], ny = FN[f * 3 + 1], nz = FN[f * 3 + 2];
+                for (let k = 0; k < 4; k++) {
+                    const vi = n + k, i3 = vi * 3;
+                    this.pos[i3] = bx + FC[f * 12 + k * 3];
+                    this.pos[i3 + 1] = by + FC[f * 12 + k * 3 + 1];
+                    this.pos[i3 + 2] = bz + FC[f * 12 + k * 3 + 2];
+                    this.nor[i3] = nx; this.nor[i3 + 1] = ny; this.nor[i3 + 2] = nz;
+                    this.uv[vi * 2] = (k === 1 || k === 2) ? u1 : u0;
+                    this.uv[vi * 2 + 1] = (k >= 2) ? v1 : v0;
+                    const a = k === 0 ? a0 : (k === 1 ? a1 : (k === 2 ? a2 : a3));
+                    const directionalShade=this.useAtlas?1:[.7,.7,1,.5,.85,.85][f];
+                    const shade=this.useAtlas?a:Math.max(.7,a)*directionalShade;
+                    this.cd[i3] = shade; this.cd[i3 + 1] = shade; this.cd[i3 + 2] = shade;
+                    this.cn[i3] = a * lr; this.cn[i3 + 1] = a * lg; this.cn[i3 + 2] = a * lb;
+                }
+                const ii = this.ni;
+                // Выбор диагонали по AO – убирает перекос градиента на гранях
+                if (a0 + a2 >= a1 + a3) {
+                    this.idx[ii] = n; this.idx[ii + 1] = n + 1; this.idx[ii + 2] = n + 2;
+                    this.idx[ii + 3] = n; this.idx[ii + 4] = n + 2; this.idx[ii + 5] = n + 3;
+                } else {
+                    this.idx[ii] = n; this.idx[ii + 1] = n + 1; this.idx[ii + 2] = n + 3;
+                    this.idx[ii + 3] = n + 1; this.idx[ii + 4] = n + 2; this.idx[ii + 5] = n + 3;
+                }
+                this.ni += 6;
+                this.n += 4;
+            }
+        }
+        const solidBuilder = new MeshBuilder();
+        const waterBuilder = new MeshBuilder(true);
+        const roofBuilder = new MeshBuilder();
+        const aoTmp = new Float32Array(4);
+
+        function faceAO(bx, by, bz, f) {
+            const nx = FN[f * 3], ny = FN[f * 3 + 1], nz = FN[f * 3 + 2];
+            for (let k = 0; k < 4; k++) {
+                const sx = FC[f * 12 + k * 3] > 0 ? 1 : -1;
+                const sy = FC[f * 12 + k * 3 + 1] > 0 ? 1 : -1;
+                const sz = FC[f * 12 + k * 3 + 2] > 0 ? 1 : -1;
+                aoTmp[k] = aoAt(bx, by, bz, nx, ny, nz, sx, sy, sz);
+            }
+        }
+
+        function hiddenBy(nb, y) {
+            return nb !== undefined && !nb.water && y >= nb.y0 && y <= nb.y1;
+        }
+
+        // Грань отрисовывается только если рядом нет соседнего твёрдого блока
+        function emitLandColumn(c, owner) {
+            const x = c.x, z = c.z, y0 = c.y0, y1 = c.y1;
+            const nbE = colMap.get(colKey(x + 1, z));
+            const nbW = colMap.get(colKey(x - 1, z));
+            const nbS = colMap.get(colKey(x, z + 1));
+            const nbN = colMap.get(colKey(x, z - 1));
+            for (let y = y0; y <= y1; y++) {
+                const top = y === y1;
+                const eE = !hiddenBy(nbE, y), eW = !hiddenBy(nbW, y);
+                const eS = !hiddenBy(nbS, y), eN = !hiddenBy(nbN, y);
+                if (!(top || eE || eW || eS || eN)) continue;
+                const sideSlot = top ? SLOT_SIDE : (y >= y1 - 2 ? SLOT_DIRT : SLOT_STONE);
+                computeLight(x, y, z, owner);
+                if (top) {
+                    faceAO(x, y, z, 2);
+                    solidBuilder.addFace(x, y, z, 2, SLOT_TOP, aoTmp[0], aoTmp[1], aoTmp[2], aoTmp[3], LR, LG, LB);
+                }
+                if (eE) { faceAO(x, y, z, 0); solidBuilder.addFace(x, y, z, 0, sideSlot, aoTmp[0], aoTmp[1], aoTmp[2], aoTmp[3], LR, LG, LB); }
+                if (eW) { faceAO(x, y, z, 1); solidBuilder.addFace(x, y, z, 1, sideSlot, aoTmp[0], aoTmp[1], aoTmp[2], aoTmp[3], LR, LG, LB); }
+                if (eS) { faceAO(x, y, z, 4); solidBuilder.addFace(x, y, z, 4, sideSlot, aoTmp[0], aoTmp[1], aoTmp[2], aoTmp[3], LR, LG, LB); }
+                if (eN) { faceAO(x, y, z, 5); solidBuilder.addFace(x, y, z, 5, sideSlot, aoTmp[0], aoTmp[1], aoTmp[2], aoTmp[3], LR, LG, LB); }
+            }
+        }
+
+        function emitWaterColumn(c, owner) {
+            const x = c.x, z = c.z, y = c.y0;
+            computeLight(x, y, z, owner);
+            waterBuilder.addFace(x, y, z, 2, SLOT_WATER_TOP, 1, 1, 1, 1, LR, LG, LB);
+            const nbs = [colMap.get(colKey(x + 1, z)), colMap.get(colKey(x - 1, z)),
+                         colMap.get(colKey(x, z + 1)), colMap.get(colKey(x, z - 1))];
+            const faces = [0, 1, 4, 5];
+            for (let i = 0; i < 4; i++) {
+                const nb = nbs[i];
+                if (nb !== undefined && nb.water && nb.y0 === y) continue; // внутри водной массы
+                waterBuilder.addFace(x, y, z, faces[i], SLOT_WATER_SIDE, 1, 1, 1, 1, LR, LG, LB);
+            }
+        }
+
+        function makeMeshFromBuilder(B, material, isWater) {
+            if (B.n === 0) return null;
+            const n = B.n;
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.BufferAttribute(B.pos.slice(0, n * 3), 3));
+            g.setAttribute('normal', new THREE.BufferAttribute(B.nor.slice(0, n * 3), 3));
+            g.setAttribute('uv', new THREE.BufferAttribute(B.uv.slice(0, n * 2), 2));
+            const cd = B.cd.slice(0, n * 3), cn = B.cn.slice(0, n * 3);
+            g.setAttribute('color', new THREE.BufferAttribute(cd, 3));   // день
+            g.setAttribute('colorN', new THREE.BufferAttribute(cn, 3));  // ночь
+            const idxArr = n > 65535 ? B.idx.slice(0, B.ni) : new Uint16Array(B.idx.subarray(0, B.ni));
+            if(!isWater){
+                const ordered=new idxArr.constructor(B.ni);let at=0;
+                for(let slot=0;slot<8;slot++){
+                    const start=at;
+                    for(let face=0;face<n/4;face++)if(B.faceSlots[face]===slot){
+                        for(let k=0;k<6;k++)ordered[at++]=B.idx[face*6+k];
+                    }
+                    if(at>start)g.addGroup(start,at-start,slot);
+                }
+                g.setIndex(new THREE.BufferAttribute(ordered,1));material=Array.isArray(material)?material:solidMaterials;
+            }else g.setIndex(new THREE.BufferAttribute(idxArr, 1));
+            const mesh = new THREE.Mesh(g, material);
+            mesh.matrixAutoUpdate = false;
+            mesh.castShadow = false;           // рельеф – heightmap, теней вниз не даёт
+            mesh.receiveShadow = false;
+            return mesh;
+        }
+
+        function meshChunk(chunk) {
+            if (chunk.dead || chunk.meshed) return;
+            chunk.meshed = true;
+            const owner = chunk.id - blocksData[0].id;
+            solidBuilder.reset();
+            waterBuilder.reset();
+            roofBuilder.reset();
+            const cols = chunk.cols;
+            for (let i = 0; i < cols.length; i++) {
+                const c = cols[i];
+                const roofY=23+Math.round(Math.sin(c.x*.13)*2+Math.cos(c.z*.13)*2);
+                roofBuilder.addFace(c.x,roofY,c.z,3,SLOT_DIRT,.5,.5,.5,.5,.8,.36,.25);
+                if ((Math.abs(c.x*19+c.z*37)%109)===0) {
+                    for(let d=0;d<3;d++) for(let f=0;f<6;f++)
+                        roofBuilder.addFace(c.x,roofY-d,c.z,f,SLOT_STONE,.55,.55,.55,.55,.8,.36,.25);
+                }
+                if (c.water) emitWaterColumn(c, owner);
+                else emitLandColumn(c, owner);
+            }
+            chunk.mesh = makeMeshFromBuilder(solidBuilder, terrainMaterial, false);
+            chunk.waterMesh = makeMeshFromBuilder(waterBuilder, waterMaterial, true);
+            chunk.roofMesh = makeMeshFromBuilder(roofBuilder,roofMaterials,false);
+            if(chunk.roofMesh){chunk.roofMesh.visible=worldUniform.value>.001;terrainGroup.add(chunk.roofMesh);}
+            if (chunk.mesh) terrainGroup.add(chunk.mesh);
+            if (chunk.waterMesh) terrainGroup.add(chunk.waterMesh);
+        }
+
+        function disposeMesh(mesh) {
+            if (!mesh) return;
+            terrainGroup.remove(mesh);
+            mesh.geometry.dispose();
+        }
+
+        function disposeChunk(chunk) {
+            if (!chunk) return;
+            chunk.dead = true;
+            disposeMesh(chunk.mesh);
+            disposeMesh(chunk.waterMesh);
+            disposeMesh(chunk.roofMesh);
+            chunk.mesh = chunk.waterMesh = chunk.roofMesh = null;
+            for (let i = 0; i < chunk.cols.length; i++) {
+                const c = chunk.cols[i];
+                const k = colKey(c.x, c.z);
+                if (colMap.get(k) === c) colMap.delete(k);
+            }
+        }
+
+        /* =====================================================================
+         *  ГЕНЕРАЦИЯ ПУТИ
+         * ===================================================================== */
+        const path = { yaw: 0, base: 0, counter: 0 };
+
+        function nextPathNode(prev) {
+            const r = Math.random();
+            let dy = 0;
+            if (prev.y > 2) {
+                if (r < 0.45) dy = -1;
+            } else if (prev.y < -2) {
+                if (r < 0.45) dy = 1;
+            } else {
+                if (r < 0.25) dy = -1;
+                else if (r < 0.5) dy = 1;
+            }
+            // Курс блуждает как раньше, но мягко тянется к медленно дрейфующей базе:
+            // путь больше не может развернуться и пройти сквозь собственные стены.
+            path.base += (Math.random() - 0.5) * 0.08;
+            path.yaw += (Math.random() - 0.5) * 0.7 + (path.base - path.yaw) * 0.05;
+            const step = 4;
+            return {
+                x: Math.round(prev.x + step * Math.cos(path.yaw)),
+                y: prev.y + dy,
+                z: Math.round(prev.z + step * Math.sin(path.yaw)),
+                id: ++path.counter
+            };
+        }
+
+        /* =====================================================================
+         *  ГЕНЕРАЦИЯ КОЛОНОК КАНЬОНА (только данные, без геометрии)
+         * ===================================================================== */
+        function generateChunkColumns(index) {
+            const g = blocksData[index];
+            const chunk = { id: g.id, cols: [], mesh: null, waterMesh: null, meshed: false, dead: false };
+            const searchStart = Math.max(0, index - 15);
+            const searchEnd = Math.min(blocksData.length - 1, index + 15);
+
+            for (let cx = g.x - CANYON_RADIUS; cx <= g.x + CANYON_RADIUS; cx++) {
+                for (let cz = g.z - CANYON_RADIUS; cz <= g.z + CANYON_RADIUS; cz++) {
+                    const key = colKey(cx, cz);
+                    if (colMap.has(key)) continue;
+
+                    let minDistSq = 999999;
+                    for (let i = searchStart; i <= searchEnd; i++) {
+                        const dx = cx - blocksData[i].x;
+                        const dz = cz - blocksData[i].z;
+                        const dSq = dx * dx + dz * dz;
+                        if (dSq < minDistSq) minDistSq = dSq;
+                    }
+                    const minDist = Math.sqrt(minDistSq);
+
+                    let col;
+                    if (minDist < 3.5) {
+                        const waterY = g.y - 6;
+                        col = { x: cx, z: cz, y0: waterY, y1: waterY, water: true };
+                    } else {
+                        const noise = Math.sin(cx * 0.12) * Math.cos(cz * 0.12) * 3 + Math.sin(cx * 0.04) * 4;
+                        let heightByDist;
+                        if (minDist < 7.5) heightByDist = (minDist - 3.5) * 2.5;
+                        else heightByDist = (7.5 - 3.5) * 2.5 + (minDist - 7.5) * 0.3;
+                        const topY = Math.round(g.y - 1 + heightByDist + noise);
+                        const clampedTopY = Math.max(g.y - 5, Math.min(g.y + 12, topY));
+                        col = { x: cx, z: cz, y0: g.y - 6, y1: clampedTopY, water: false };
+                    }
+                    colMap.set(key, col);
+                    chunk.cols.push(col);
+                }
+            }
+            return chunk;
+        }
+
+        /* =====================================================================
+         *  ПРЫЖКОВЫЕ И СВЕТЯЩИЕСЯ БЛОКИ (инстансы, обновляются за микросекунды)
+         * ===================================================================== */
+        function updatePathInstances() {
+            const n = Math.min(blocksData.length, PATH_RENDER);
+            for (let i = 0; i < n; i++) {
+                const p = blocksData[i];
+                tempMatrix.makeTranslation(p.x, p.y, p.z);
+                jumpMesh.setMatrixAt(i, tempMatrix);
+                tempMatrix.makeTranslation(p.x, p.y - 1, p.z);
+                glowMesh.setMatrixAt(i, tempMatrix);
+                if (nightF > 0.001) {
+                    computeLight(p.x, p.y, p.z, i);
+                    tempColor.setRGB(1 + (LR - 1) * nightF, 1 + (LG - 1) * nightF, 1 + (LB - 1) * nightF);
+                } else {
+                    tempColor.setRGB(1, 1, 1);
+                }
+                jumpMesh.setColorAt(i, tempColor);
+            }
+            jumpMesh.count = n;
+            glowMesh.count = n;
+            jumpMesh.instanceMatrix.needsUpdate = true;
+            glowMesh.instanceMatrix.needsUpdate = true;
+            if (jumpMesh.instanceColor) jumpMesh.instanceColor.needsUpdate = true;
+        }
+
+        /* =====================================================================
+         *  УПРАВЛЕНИЕ МИРОМ
+         * ===================================================================== */
+        function advanceWorld() {
+            // Убираем самый старый чанк и узел пути
+            disposeChunk(chunks.shift());
+            const oldNode = blocksData.shift();
+            const ok = colKey(oldNode.x, oldNode.z);
+            if (pathMap.get(ok) === oldNode.y) pathMap.delete(ok);
+
+            // Добавляем новый узел пути
+            const nn = nextPathNode(blocksData[blocksData.length - 1]);
+            blocksData.push(nn);
+            pathMap.set(colKey(nn.x, nn.z), nn.y);
+
+            // Данные нового чанка – сейчас, геометрия предыдущего – со следующего кадра
+            chunks.push(generateChunkColumns(CHUNK_WINDOW - 1));
+            meshQueue.push(chunks[CHUNK_WINDOW - 2]);
+
+            updatePathInstances();
+        }
+
+        function generateParkour() {
+            for (let i = 0; i < chunks.length; i++) disposeChunk(chunks[i]);
+            chunks = [];
+            meshQueue.length = 0;
+            colMap.clear();
+            pathMap.clear();
+            path.yaw = 0; path.base = 0; path.counter = 0;
+
+            blocksData = [{ x: 0, y: 0, z: 0, id: 0 }];
+            const totalPoints = blocksBehind + maxActiveBlocks + futurePathSize;
+            for (let i = 1; i < totalPoints; i++) {
+                blocksData.push(nextPathNode(blocksData[i - 1]));
+            }
+            for (let i = 0; i < blocksData.length; i++) {
+                const p = blocksData[i];
+                pathMap.set(colKey(p.x, p.z), p.y);
+            }
+
+            for (let i = 0; i < CHUNK_WINDOW; i++) chunks.push(generateChunkColumns(i));
+            for (let i = 0; i < CHUNK_WINDOW - 1; i++) meshChunk(chunks[i]);
+            // самый дальний чанк будет построен после первого прыжка (когда появятся его соседи)
+
+            jumpProgress = 0;
+            updatePathInstances();
+            updateCameraPosition(0);
+        }
+
+        /* =====================================================================
+         *  ВРЕМЯ СУТОК (плавная смена дня и ночи, как в Minecraft)
+         * ===================================================================== */
+        const skyTmp = new THREE.Color();
+        const duskColor = new THREE.Color(0xe08a50);
+        const cNightCloud = new THREE.Color(0x111122), cDayCloud = new THREE.Color(0xffffff);
+        const cNightHemi = new THREE.Color(0x111122), cDayHemi = new THREE.Color(0xa0c8ff);
+        const cWhite = new THREE.Color(0xffffff), cSunDusk = new THREE.Color(0xffb070);
+        let lastInstNight = -1;
+
+        let glowVariant=false;
+        const overworldSky=new THREE.Color(0x6ca1ff),netherSky=new THREE.Color();
+        const overworldHemi=new THREE.Color(0xa0c8ff),netherHemi=new THREE.Color(0xa2c8bc);
+        const overworldGround=new THREE.Color(0x444444),netherGround=new THREE.Color(0xff6a16);
+        function updateWorldProgress(dt){
+            const position=blocksPassed%donations.length;
+            worldTarget=worldBlendForProgress((position+1+jumpProgress)/donations.length);
+            worldUniform.value+= (worldTarget-worldUniform.value)*(dt>0?Math.min(1,dt*4):1);
+        }
+        function applyTimeOfDay() {
+            nightF=0;nightUniform.value=0;
+            const f=worldUniform.value;
+            netherSky.setHex(glowVariant?0x25101d:0x45120c);
+            scene.background.copy(overworldSky).lerp(netherSky,f);scene.fog.color.copy(scene.background);
+            scene.fog.near=110+(18-110)*f;scene.fog.far=210+(95-210)*f;
+            ambientLight.color.setHex(0xffffff);ambientLight.intensity=.9-.05*f;
+            hemiLight.color.copy(overworldHemi).lerp(netherHemi,f);
+            hemiLight.groundColor.copy(overworldGround).lerp(netherGround,f);hemiLight.intensity=.5+.2*f;
+            sunLight.color.setHex(0xffddbb);sunLight.intensity=.35+.25*f;moonLight.intensity=0;
+            sunMesh.visible=f<.995;sunMesh.material.opacity=1-f;
+            moonMesh.visible=false;starField.visible=false;
+            cloudMeshDepth.visible=f<.8;cloudMeshColor.visible=f<.995;cloudColorMaterial.opacity=.8*(1-f);
+            embers.visible=f>.001;embers.material.opacity=.8*f;
+            waterMaterial.opacity=.65+.35*f;waterMaterial.depthWrite=f>.99;
+            for(const {material,bump}of progressMaterials)if(material.bumpMap)material.bumpScale=bump*f;
+            for(const material of roofMaterials){material.opacity=f;material.depthWrite=f>.99;}
+            for(const chunk of chunks)if(chunk.roofMesh)chunk.roofMesh.visible=f>.001;
+        }
+
+        const sunDir = new THREE.Vector3();
+
+        // Небесные тела следуют за камерой. Как в Minecraft: путь – ровная дуга восток (+X) → зенит → запад (-X),
+        // без наклона по Z; квадраты солнца/луны выровнены по плоскости дуги (рёбра параллельны сетке).
+        const skyBasis = new THREE.Matrix4();
+        const skyX = new THREE.Vector3(0, 0, 1), skyY = new THREE.Vector3(), skyN = new THREE.Vector3();
+        function orientSkyQuad(mesh, dirToBody) {
+            skyN.copy(dirToBody).negate();                 // нормаль смотрит на наблюдателя
+            skyY.set(skyN.y, -skyN.x, 0);                  // Y = N × Z
+            skyBasis.makeBasis(skyX, skyY, skyN);
+            mesh.quaternion.setFromRotationMatrix(skyBasis);
+        }
+
+        const emberPositions=new Float32Array(180*3);
+        for(let i=0;i<emberPositions.length;i+=3){
+            emberPositions[i]=(Math.random()-.5)*80;
+            emberPositions[i+1]=Math.random()*30-10;
+            emberPositions[i+2]=(Math.random()-.5)*80;
+        }
+        const emberGeometry=new THREE.BufferGeometry();
+        emberGeometry.setAttribute('position',new THREE.BufferAttribute(emberPositions,3));
+        const embers=new THREE.Points(emberGeometry,new THREE.PointsMaterial({color:0xff9b43,size:.085,transparent:true,opacity:.8,depthWrite:false}));
+        embers.frustumCulled=false;
+        scene.add(embers);
+        function updateSky(dt) {
+            const cp=camera.position;
+            const ang=(dayTicks-6000)/TICKS_PER_DAY*Math.PI*2;
+            sunDir.set(-Math.sin(ang),Math.cos(ang),0);
+            sunMesh.position.set(cp.x+sunDir.x*SKY_DIST,cp.y+sunDir.y*SKY_DIST,cp.z);
+            orientSkyQuad(sunMesh,sunDir);updateClouds(dt);
+            sunLight.position.copy(camera.position).add(new THREE.Vector3(10,20,10));
+            sunLight.target.position.copy(camera.position);
+            embers.position.copy(camera.position);
+            for(let i=0;i<emberPositions.length;i+=3){
+                emberPositions[i]+=.15*dt;
+                emberPositions[i+1]+=.65*dt;
+                if(emberPositions[i+1]>20) emberPositions[i+1]=-10;
+            }
+            emberGeometry.attributes.position.needsUpdate=true;
+        }
+
+        const amountFormatter=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:8});
+        function formattedAmount(d){
+            const symbols={RUB:'₽',USD:'$',PLN:'zł',EUR:'€'};
+            return amountFormatter.format(Number(d.amount))+' '+(symbols[d.currency]||d.currency);
+        }
+        const donorCard=document.getElementById('donation-card');
+        const donorName=document.getElementById('donor-name');
+        const donorAmount=document.getElementById('donor-amount');
+        const donorPosition=document.getElementById('donor-position');
+        let signWood=null;
+        const signAssets=new Promise((resolve,reject)=>{
+            const img=new Image();img.onload=()=>{signWood=img;resolve();};
+            img.onerror=()=>reject(new Error('Не удалось загрузить таблички'));
+            img.src='./assets/oak-sign.png';
+        });
+        const previewEntries=new Map();
+        const signBoardGeometry=new THREE.BoxGeometry(.96,.50,.035);
+        const signFaceGeometry=new THREE.PlaneGeometry(.94,.48);
+        const signEdgeMaterial=new THREE.MeshBasicMaterial({color:0x70502a,fog:true});
+        let shownDonation=-1;
+        function bitmapWidth(text){
+            return [...text].reduce((width,ch)=>width+(minecraftGlyphs[ch]||minecraftGlyphs['?']).advance,0);
+        }
+        function drawMinecraftText(ctx,text,baseline,maxScale=2,canvasWidth=256,layoutText=text,bold=false){
+            const width=bitmapWidth(layoutText);
+            const inkGlyphs=[...layoutText].filter(ch=>(minecraftGlyphs[ch]||minecraftGlyphs['?']).w>0).length;
+            let scale=Math.max(1,Math.min(maxScale,Math.floor((canvasWidth-24)/Math.max(1,width))));
+            while(scale>1 && width*scale+inkGlyphs*(bold?Math.max(1,Math.floor(scale/2)):0)>canvasWidth-24)scale--;
+            const weight=bold?Math.max(1,Math.floor(scale/2)):0;
+            let x=Math.floor((canvasWidth-width*scale-inkGlyphs*weight)/2);
+            for(const ch of text){
+                const glyph=minecraftGlyphs[ch]||minecraftGlyphs['?'];
+                const y=baseline-glyph.ascent*scale;
+                for(let row=0;row<glyph.rows.length;row++)for(let col=0;col<glyph.rows[row].length;col++){
+                    if(glyph.rows[row][col]==='1')ctx.fillRect(x+col*scale,y+row*scale,scale+weight,scale);
+                }
+                x+=glyph.advance*scale+(glyph.w>0?weight:0);
+            }
+        }
+        const currentBoard=document.getElementById('donation-board');
+        const currentBoardCtx=currentBoard.getContext('2d');currentBoardCtx.imageSmoothingEnabled=false;
+        let currentBoardLines=[],currentBoardTotal=0,currentBoardLastCount=-1;
+        function resetCurrentBoard(d,index){
+            currentBoardLines=['Спасибо',d.name,formattedAmount(d),(index+1)+' / '+donations.length];
+            currentBoardTotal=currentBoardLines.reduce((n,line)=>n+[...line].length,0);
+            currentBoardLastCount=-1;
+            currentBoard.setAttribute('aria-label',currentBoardLines.join('. '));
+        }
+        function updateCurrentBoard(){
+            const fillSeconds=Math.min(.6,(1/speedMultiplier)*.55);
+            const elapsed=jumpProgress/speedMultiplier;
+            const count=Math.min(currentBoardTotal,Math.floor(currentBoardTotal*Math.min(1,elapsed/fillSeconds)));
+            if(count===currentBoardLastCount)return;
+            currentBoardLastCount=count;
+            currentBoardCtx.clearRect(0,0,512,256);
+            currentBoardCtx.drawImage(signWood,2,2,24,12,0,0,512,256);
+            currentBoardCtx.fillStyle='#24180e';
+            let remaining=count;
+            for(let i=0;i<currentBoardLines.length;i++){
+                const line=currentBoardLines[i],characters=[...line];
+                const visible=characters.slice(0,Math.max(0,remaining)).join('');
+                remaining-=characters.length;
+                drawMinecraftText(currentBoardCtx,visible,[49,111,172,231][i],i===3?3:4,512,line,i===1||i===2);
+            }
+        }
+        function createSignTexture(d){
+            const canvas=document.createElement('canvas');canvas.width=256;canvas.height=128;
+            const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=false;
+            ctx.drawImage(signWood,2,2,24,12,0,0,256,128);
+            ctx.fillStyle='#24180e';
+            drawMinecraftText(ctx,'Спасибо',31,2);
+            drawMinecraftText(ctx,d.name,77,3,256,d.name,true);
+            drawMinecraftText(ctx,formattedAmount(d),114,2,256,formattedAmount(d),true);
+            const tex=new THREE.CanvasTexture(canvas);tex.encoding=THREE.sRGBEncoding;
+            tex.magFilter=THREE.NearestFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;
+            tex.generateMipmaps=true;tex.anisotropy=maxAniso;
+            return tex;
+        }
+        function createPreview(node,previous,index){
+            const texture=createSignTexture(donations[index]);
+            const material=new THREE.MeshBasicMaterial({map:texture,fog:true});
+            const group=new THREE.Group();
+            group.add(new THREE.Mesh(signBoardGeometry,signEdgeMaterial));
+            const face=new THREE.Mesh(signFaceGeometry,material);face.position.z=.019;group.add(face);
+            const dx=node.x-previous.x,dz=node.z-previous.z;
+            let faceNormal;
+            if(Math.abs(dx)>=Math.abs(dz)){
+                faceNormal=new THREE.Vector3(dx>=0?-1:1,0,0);
+                group.rotation.y=dx>=0?-Math.PI/2:Math.PI/2;
+            }else{
+                faceNormal=new THREE.Vector3(0,0,dz>=0?-1:1);
+                group.rotation.y=dz>=0?Math.PI:0;
+            }
+            group.position.set(node.x+faceNormal.x*.52,node.y,node.z+faceNormal.z*.52);
+            group.updateMatrix();group.matrixAutoUpdate=false;scene.add(group);
+            const entry={group,texture,material,blockId:node.id,donationIndex:index,faceNormal};
+            previewEntries.set(node.id,entry);return entry;
+        }
+        function updateDonationDisplay(){
+            const index=blocksPassed%donations.length;
+            if(index!==shownDonation){
+                const d=donations[index];
+                donorName.textContent=d.name;donorAmount.textContent=formattedAmount(d);
+                donorPosition.textContent=(index+1)+' / '+donations.length;
+                resetCurrentBoard(d,index);
+                shownDonation=index;
+            }
+            updateCurrentBoard();
+            const active=new Set();
+            for(const offset of [2,3]){
+                const node=blocksData[blocksBehind+offset];if(!node)continue;
+                active.add(node.id);
+                if(!previewEntries.has(node.id))createPreview(node,blocksData[blocksBehind+offset-1],(blocksPassed+offset)%donations.length);
+            }
+            for(const [id,entry]of previewEntries){
+                if(!active.has(id)){
+                    scene.remove(entry.group);entry.material.dispose();entry.texture.dispose();previewEntries.delete(id);
+                }
+            }
+        }
+
+        /* =====================================================================
+         *  ДВИЖЕНИЕ КАМЕРЫ
+         * ===================================================================== */
+        function updateCameraPosition(deltaTime) {
+            if (blocksData.length < 3) return;
+
+            jumpProgress += deltaTime * speedMultiplier;
+            // Остаток времени НЕ теряется (раньше кадр на каждом блоке "выпадал")
+            while (jumpProgress >= 1) {
+                jumpProgress -= 1;
+                advanceWorld();
+                blocksPassed++;
+            }
+
+            const startBlock = blocksData[blocksBehind];
+            const endBlock = blocksData[blocksBehind + 1];
+            const farBlock = blocksData[blocksBehind + 2];
+
+            const eyeHeight = 1.42;
+            const currentX = THREE.MathUtils.lerp(startBlock.x, endBlock.x, jumpProgress);
+            const currentZ = THREE.MathUtils.lerp(startBlock.z, endBlock.z, jumpProgress);
+            const startY = startBlock.y + eyeHeight;
+            const endY = endBlock.y + eyeHeight;
+            const linearY = THREE.MathUtils.lerp(startY, endY, jumpProgress);
+            const jumpArc = 4 * maxJumpHeight * jumpProgress * (1 - jumpProgress);
+
+            camera.position.set(currentX, linearY + jumpArc, currentZ);
+
+            tempDir1.set(endBlock.x - startBlock.x, 0, endBlock.z - startBlock.z).normalize();
+            tempDir2.set(farBlock.x - endBlock.x, 0, farBlock.z - endBlock.z).normalize();
+            tempBlendedDir.lerpVectors(tempDir1, tempDir2, jumpProgress).normalize();
+
+            tempLookTarget.copy(camera.position).add(tempBlendedDir);
+            tempLookTarget.y = camera.position.y;
+
+            dummy.position.copy(camera.position);
+            dummy.lookAt(tempLookTarget);
+            dummy.rotateY(Math.PI);
+
+            if (deltaTime === 0) {
+                camera.quaternion.copy(dummy.quaternion);
+            } else {
+                camera.quaternion.slerp(dummy.quaternion, Math.min(rotationSmoothSpeed * deltaTime, 1.0));
+            }
+            camera.updateMatrixWorld();
+            updateDonationDisplay();
+        }
+
+        /* =====================================================================
+         *  ПЕРЕКЛЮЧЕНИЕ ДЕНЬ / НОЧЬ
+         * ===================================================================== */
+        let lastToggleTime = 0;
+        function toggleNightMode(fromRepeatableSource) {
+            const now = performance.now();
+            // защита от двойного срабатывания (touch + dblclick) и автоповтора клавиши
+            if (fromRepeatableSource && now - lastToggleTime < 350) return;
+            lastToggleTime = now;
+            themeLocked = true;
+            // быстрая перемотка: день -> полночь, ночь -> утро (дальше время идёт само)
+            glowVariant = !glowVariant;
+            applyTimeOfDay();
+        }
+
+        window.addEventListener('keydown', (event) => {
+            if (event.repeat) return;
+            if (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd' || event.code === 'Equal') {
+                toggleNightMode(false);
+            }
+        });
+
+        let lastTap = 0;
+        document.addEventListener('touchstart', (event) => {
+            if (event.touches.length > 1) return;
+            const currentTime = Date.now();
+            const tapLength = currentTime - lastTap;
+            if (tapLength < 300 && tapLength > 0) {
+                toggleNightMode(true);
+                event.preventDefault();
+            }
+            lastTap = currentTime;
+        }, { passive: false });
+
+        document.addEventListener('dblclick', () => toggleNightMode(true));
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setPixelRatio(PIXEL_RATIO);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Если тема приходит из пользовательского CSS ОБС с задержкой – подхватываем в первые секунды
+        {
+            let tries = 0;
+            const id = setInterval(() => {
+                if (themeLocked || isFinite(qTime) || ++tries > 10) { clearInterval(id); return; }
+                if (themeFromEnvironment() && nightF < 0.5) { dayTicks = 18000; applyTimeOfDay(); }
+            }, 1000);
+        }
+
+        const donationStorageKey='nether-donations-v1';
+        const settingsButton=document.getElementById('donation-settings');
+        const settingsDialog=document.getElementById('donation-dialog');
+        const csvStatus=document.getElementById('csv-status'),csvError=document.getElementById('csv-error');
+        let donationSourceName='Встроенный список',watchedCsv=null,watchedStamp='',watchBusy=false;
+        function refreshDonationSourceStatus(){
+            settingsButton.textContent='Донаты: '+donations.length;
+            csvStatus.textContent=donationSourceName+': '+donations.length+' донатов.'+(watchedCsv?' Проверка файла каждые 15 секунд.':'');
+        }
+        function clearDonationPreviews(){
+            for(const entry of previewEntries.values()){scene.remove(entry.group);entry.material.dispose();entry.texture.dispose();}
+            previewEntries.clear();shownDonation=-1;currentBoardLastCount=-1;
+        }
+        function applyDonationRecords(records,name,persist=true){
+            const oldIndex=blocksPassed%donations.length,current=donations[oldIndex];
+            let nextIndex=current?.id?records.findIndex(record=>record.id===current.id):-1;
+            if(nextIndex<0)nextIndex=Math.min(oldIndex,records.length-1);
+            donations.splice(0,donations.length,...records);blocksPassed=nextIndex;
+            donationSourceName=name;clearDonationPreviews();refreshDonationSourceStatus();
+            if(persist){
+                try{localStorage.setItem(donationStorageKey,JSON.stringify({records,name}));}
+                catch{csvError.textContent='Файл загружен, но сохранение в браузере недоступно. После закрытия вкладки потребуется загрузить CSV снова.';}
+            }
+            if(blocksData.length)updateDonationDisplay();
+        }
+        function restoreDonationRecords(){
+            try{
+                const saved=JSON.parse(localStorage.getItem(donationStorageKey)||'null');
+                if(saved && validStoredDonations(saved.records))applyDonationRecords(saved.records,saved.name||'Сохранённый CSV',false);
+            }catch{}
+            refreshDonationSourceStatus();
+        }
+        async function importCsvFile(file){
+            const records=parseDonationCsv(await file.text());
+            csvError.textContent='';applyDonationRecords(records,file.name);return records.length;
+        }
+        async function pollWatchedCsv(){
+            if(!watchedCsv||watchBusy)return;watchBusy=true;
+            try{
+                const file=await watchedCsv.getFile(),stamp=file.lastModified+':'+file.size;
+                if(stamp!==watchedStamp){await importCsvFile(file);watchedStamp=stamp;refreshDonationSourceStatus();}
+            }catch(error){
+                csvError.textContent=error.name==='NotFoundError'?'Выбранный CSV больше недоступен. Выбери файл снова.':error.message;
+                if(error.name==='NotFoundError'||error.name==='NotAllowedError'){watchedCsv=null;refreshDonationSourceStatus();}
+            }finally{watchBusy=false;}
+        }
+        function setupDonationControls(){
+            settingsButton.disabled=false;
+            settingsButton.addEventListener('click',()=>settingsDialog.showModal());
+            document.getElementById('csv-close').addEventListener('click',()=>settingsDialog.close());
+            settingsDialog.addEventListener('click',event=>event.stopPropagation());
+            const input=document.getElementById('csv-file');
+            input.addEventListener('change',async()=>{
+                const file=input.files?.[0];if(!file)return;
+                try{await importCsvFile(file);watchedCsv=null;refreshDonationSourceStatus();}
+                catch(error){csvError.textContent=error.message;}finally{input.value='';}
+            });
+            const watchButton=document.getElementById('csv-watch');
+            if(typeof window.showOpenFilePicker==='function'){
+                watchButton.hidden=false;
+                watchButton.addEventListener('click',async()=>{
+                    try{
+                        const [handle]=await window.showOpenFilePicker({multiple:false,types:[{description:'CSV с донатами',accept:{'text/csv':['.csv']}}]});
+                        const file=await handle.getFile();await importCsvFile(file);
+                        watchedCsv=handle;watchedStamp=file.lastModified+':'+file.size;refreshDonationSourceStatus();
+                    }catch(error){if(error.name!=='AbortError')csvError.textContent=error.message;}
+                });
+            }
+            document.addEventListener('dragover',event=>{if([...event.dataTransfer.types].includes('Files'))event.preventDefault();});
+            document.addEventListener('drop',async event=>{
+                if(!event.dataTransfer.files.length)return;event.preventDefault();
+                if(!settingsDialog.open)settingsDialog.showModal();
+                const file=event.dataTransfer.files[0];
+                if(!/\.csv$/i.test(file.name)){csvError.textContent='Нужен файл в формате CSV.';return;}
+                try{await importCsvFile(file);watchedCsv=null;refreshDonationSourceStatus();}
+                catch(error){csvError.textContent=error.message;}
+            });
+            setInterval(pollWatchedCsv,15000);
+        }
+
+        /* =====================================================================
+         *  ГЛАВНЫЙ ЦИКЛ
+         * ===================================================================== */
+        let lastTime = performance.now();
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+
+            if (typeof now !== 'number') now = performance.now();
+            let dt = (now - lastTime) / 1000;
+            lastTime = now;
+            if (!(dt > 0)) dt = 0;
+            dt = Math.min(dt, 0.1);
+
+            updateLava(now);
+            updateOverworldWater(now);
+            if (atlasDirty) {
+                atlasDirty = false;
+                rebuildAtlas();
+            }
+
+            // Не больше одного чанка за кадр – нагрузка размазана, пиков нет
+            if (meshQueue.length > 0) {
+                meshChunk(meshQueue.shift());
+            }
+
+            dayTicks = (dayTicks + dt * TICKS_PER_DAY / DAY_SECONDS) % TICKS_PER_DAY;
+            updateCameraPosition(dt);
+            updateWorldProgress(dt);applyTimeOfDay();
+            updateSky(dt);
+
+            renderer.render(scene, camera);
+        }
+
+        // Start only once the original Minecraft textures are available.
+        try {
+            await Promise.all([textureLoads,signAssets,hdAssets,basaltHdAssets,glowstoneHdAssets,overworldAssets]);
+            rebuildAtlas(); atlasDirty=false;
+            configureOriginalBlockModels();
+            configureHdMaterials();
+            configureOverworld();
+        } catch(error) {
+            const panel=document.getElementById('graphics-error');
+            panel.hidden=false;panel.style.display='grid';
+            panel.textContent='Не удалось загрузить текстуры Minecraft. Обнови страницу.';
+            throw error;
+        }
+        setupDonationControls();restoreDonationRecords();
+        generateParkour();updateWorldProgress(0);
+        applyTimeOfDay();
+        lastTime = performance.now();
+        animate(lastTime);
+    </script>
+</body>
+</html>
