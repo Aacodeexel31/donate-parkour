@@ -46,6 +46,12 @@
         #csv-drop{border:1px dashed #aa845c;padding:18px;text-align:center;margin:14px 0;color:#e4c49e}
         #csv-error{color:#ffb1a3;min-height:1.5em}
         #csv-status,#csv-storage{font-size:14px;color:#e4c49e}
+
+        html,body{width:100%;height:100%;background:#000}
+        #parkour-stage{position:absolute;width:1920px;height:1080px;overflow:hidden;transform-origin:0 0;background:#000}
+        #parkour-stage > canvas{width:1920px;height:1080px}
+        #parkour-stage #donation-card{right:64px;top:420px;width:440px;max-width:none;padding:0}
+        #parkour-stage #donation-settings{left:40px;bottom:32px}
     </style>
 
     <!-- Карта импорта модулей для ES Modules -->
@@ -58,7 +64,8 @@
     </script>
 </head>
 <body>
-    <div id="notice" role="status" style="position:fixed;z-index:10;left:24px;bottom:76px;color:#ffddbb;font:16px/1.5 monospace;pointer-events:none;text-shadow:0 2px 6px #000">АВТОМАТИЧЕСКИЙ ПАРКУР<br><span style="opacity:.65">Мир меняется по мере прохождения донатов</span></div>
+    <div id="parkour-stage">
+    <div id="notice" role="status" style="position:fixed;z-index:10;left:40px;bottom:96px;color:#ffddbb;font:16px/1.5 monospace;pointer-events:none;text-shadow:0 2px 6px #000">АВТОМАТИЧЕСКИЙ ПАРКУР<br><span style="opacity:.65">Мир меняется по мере прохождения донатов</span></div>
     <div id="graphics-error" role="alert" hidden style="position:fixed;inset:0;z-index:20;display:none;place-content:center;background:#210906;color:#ffd2a4;padding:32px;text-align:center;font:18px/1.6 sans-serif"><h1>Нижний мир</h1><p>Браузер не смог запустить WebGL.</p><p>Включи аппаратное ускорение в настройках браузера<br>и открой страницу снова.</p></div>
 
     <aside id="donation-card" aria-label="Донат на текущем блоке">
@@ -68,6 +75,7 @@
         </div>
     </aside>
     <button id="donation-settings" type="button" disabled>Донаты</button>
+    </div>
     <dialog id="donation-dialog">
         <h2>Донаты</h2>
         <p id="csv-status"></p>
@@ -91,10 +99,19 @@
          *    ?mode=night      – стартовать ночью (или #night)
          *    ?scale=0.75      – масштаб разрешения рендера (меньше = быстрее)
          * ===================================================================== */
+        const BASE_WIDTH=1920,BASE_HEIGHT=1080;
+        const parkourStage=document.getElementById('parkour-stage');
+        function fitFullHdStage(){
+            const fit=Math.max(.01,Math.min(window.innerWidth/BASE_WIDTH,window.innerHeight/BASE_HEIGHT));
+            parkourStage.style.left=((window.innerWidth-BASE_WIDTH*fit)/2)+'px';
+            parkourStage.style.top=((window.innerHeight-BASE_HEIGHT*fit)/2)+'px';
+            parkourStage.style.transform='scale('+fit+')';
+        }
+        fitFullHdStage();
         const urlParams = new URLSearchParams(window.location.search);
         const urlMode = urlParams.get('mode');
         const qScale = parseFloat(urlParams.get('scale'));
-        const DEVICE_PIXEL_RATIO = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
+        const DEVICE_PIXEL_RATIO = 1; // exact 1920 x 1080 drawing buffer at the default scale
         const PIXEL_RATIO = DEVICE_PIXEL_RATIO * ((qScale > 0 && qScale <= 2) ? qScale : 1);
 
         // --- Определение темы ---
@@ -334,7 +351,7 @@
         scene.background = new THREE.Color().copy(skyDayColor);
         scene.fog = new THREE.Fog(new THREE.Color().copy(skyDayColor), 110, 210);
 
-        const camera = new THREE.PerspectiveCamera(85, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const camera = new THREE.PerspectiveCamera(85, BASE_WIDTH / BASE_HEIGHT, 0.1, 1000);
 
         let renderer;
         try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
@@ -347,9 +364,9 @@
         document.getElementById('notice').style.transition='opacity 2s';
         renderer.outputEncoding = THREE.sRGBEncoding;
         renderer.setPixelRatio(PIXEL_RATIO);
-        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setSize(BASE_WIDTH, BASE_HEIGHT, false);
         renderer.shadowMap.enabled = false;   // мягкие shadow map убраны – тени на воде теперь блочные (см. ниже)
-        document.body.appendChild(renderer.domElement);
+        parkourStage.appendChild(renderer.domElement);
         maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
         if (atlasTexture) atlasTexture.anisotropy = maxAniso;
 
@@ -1533,12 +1550,7 @@
 
         document.addEventListener('dblclick', () => toggleNightMode(true));
 
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setPixelRatio(PIXEL_RATIO);
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
+        window.addEventListener('resize',fitFullHdStage);
 
         // Если тема приходит из пользовательского CSS ОБС с задержкой – подхватываем в первые секунды
         {
